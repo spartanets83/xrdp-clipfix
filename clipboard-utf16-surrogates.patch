@@ -1,0 +1,31 @@
+Description: chansrv: accept UTF-16 surrogate pairs in pasted text (emoji)
+--- a/sesman/chansrv/clipboard.c	2026-12-19 23:09:58.611062178 -0700
++++ b/sesman/chansrv/clipboard.c	2026-12-19 23:09:58.636062463 -0700
+@@ -1347,6 +1347,27 @@
+         while (s_check_rem(s, 2))
+         {
+             in_uint16_le(s, wchr);
++            /* clipfix2: the client sends UTF-16. Join surrogate pairs
++             * (emoji etc.) into one code point; wcstombs() rejects
++             * 0xD800-0xDFFF and the whole paste used to be refused. */
++            if (wchr >= 0xD800 && wchr <= 0xDBFF)
++            {
++                int lo = s_check_rem(s, 2) ?
++                         (((unsigned char)s->p[0]) | (((unsigned char)s->p[1]) << 8)) : 0;
++                if (lo >= 0xDC00 && lo <= 0xDFFF)
++                {
++                    in_uint8s(s, 2);
++                    wchr = 0x10000 + (((wchr - 0xD800) << 10) | (lo - 0xDC00));
++                }
++                else
++                {
++                    wchr = 0xFFFD;
++                }
++            }
++            else if (wchr >= 0xDC00 && wchr <= 0xDFFF)
++            {
++                wchr = 0xFFFD;
++            }
+             wtext[index] = wchr;
+             if (wchr == 0)
+             {
